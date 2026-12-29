@@ -1,0 +1,46 @@
+name: Code Health
+
+on:
+  schedule:
+    - cron: '45 4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  code-health:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Measure test coverage
+        run: |
+          VITEST_VER=$(node -p "require('./node_modules/vitest/package.json').version")
+          npm install --no-save --ignore-scripts "@vitest/coverage-v8@${VITEST_VER}"
+          npx vitest run --coverage --coverage.provider=v8 --coverage.reporter=json-summary --coverage.reportsDirectory=dist/coverage
+
+      - name: Generate objective code-health bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/code-health/generate.mjs --out dist/code-health --coverage dist/coverage/coverage-summary.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: code-health-v1
+          path: dist/code-health
+          retention-days: 30
